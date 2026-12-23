@@ -1,5 +1,6 @@
 import { InputHandler } from './input.js';
 import { Tank } from './entities/tank.js';
+import { GlacierEnvironment } from './environment/glacierEnvironment.js';
 
 export class Game {
   constructor(canvas, ctx) {
@@ -9,6 +10,7 @@ export class Game {
     this.height = canvas.height;
 
     this.input = new InputHandler(canvas);
+    this.environment = new GlacierEnvironment(this.width, this.height);
     this.player = new Tank(this.width / 2, this.height / 2);
     this.projectiles = [];
 
@@ -16,6 +18,7 @@ export class Game {
   }
 
   update(dt) {
+    this.environment.update(dt);
     this.player.update(dt, this.input, this.width, this.height);
 
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
@@ -30,7 +33,7 @@ export class Game {
   render() {
     this.ctx.clearRect(0, 0, this.width, this.height);
 
-    this.drawGrid();
+    this.environment.draw(this.ctx);
     this.player.draw(this.ctx);
 
     for (const p of this.projectiles) {
