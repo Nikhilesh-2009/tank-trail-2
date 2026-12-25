@@ -12,6 +12,8 @@ const MIN_KPA = 85;
 const MAX_KPA = 135;
 const WARNING_KPA = 120;
 const CRITICAL_REDLINE_KPA = 128;
+const BLOWOUT_LIMIT_SEC = 3.0;
+const OBJECTIVE_TARGET_SEC = 15.0;
 const G = 9.81;
 const BASE_LIQUID_Y = 285;
 
@@ -35,6 +37,13 @@ const state = {
   isBalanced: true,
   currentGaugeKPa: ATM_KPA,
   targetGaugeKPa: ATM_KPA,
+  overpressureTimerA: 0,
+  overpressureTimerB: 0,
+  blownOut: false,
+  blownTank: null,
+  challengeActive: false,
+  safeHoldSec: 0,
+  objectiveComplete: false,
 };
 
 // DOM elements
@@ -52,6 +61,12 @@ const resetBtn = document.getElementById('resetBtn');
 const deltaPReadout = document.getElementById('deltaPReadout');
 const deltaHReadout = document.getElementById('deltaHReadout');
 const densityReadout = document.getElementById('densityReadout');
+const tankAStatus = document.getElementById('tankAStatus');
+const tankBStatus = document.getElementById('tankBStatus');
+const objectiveStatus = document.getElementById('objectiveStatus');
+const objectiveText = document.getElementById('objectiveText');
+const objectiveProgress = document.getElementById('objectiveProgress');
+const challengeBtn = document.getElementById('challengeBtn');
 
 /**
  * Basic hydrostatic pressure calculation system:
@@ -98,6 +113,13 @@ function updatePhysicsTarget() {
   densityReadout.textContent = `${density.toLocaleString()} kg/m³`;
 }
 
+function getTankSafetyStatus(pressure, isBlown) {
+  if (isBlown) return { label: 'BLOWN', cls: 'crit' };
+  if (pressure >= CRITICAL_REDLINE_KPA) return { label: 'CRITICAL', cls: 'crit' };
+  if (pressure >= WARNING_KPA) return { label: 'WARNING', cls: 'warn' };
+  return { label: 'SAFE', cls: 'safe' };
+}
+
 function syncUI() {
   pressureAInput.value = state.pressureA;
   pressureBInput.value = state.pressureB;
@@ -109,6 +131,14 @@ function syncUI() {
 
   valveBBtn.textContent = state.valveBOpen ? 'Valve B: OPEN' : 'Valve B: CLOSED';
   valveBBtn.className = `valve-btn ${state.valveBOpen ? 'active' : 'closed'}`;
+
+  const statusA = getTankSafetyStatus(state.pressureA, state.blownTank === 'A');
+  tankAStatus.textContent = statusA.label;
+  tankAStatus.className = `status-badge ${statusA.cls}`;
+
+  const statusB = getTankSafetyStatus(state.pressureB, state.blownTank === 'B');
+  tankBStatus.textContent = statusB.label;
+  tankBStatus.className = `status-badge ${statusB.cls}`;
 
   updatePhysicsTarget();
 }
@@ -149,13 +179,47 @@ fluidSelect.addEventListener('change', (e) => {
 });
 
 function equalizePressures() {
-  const avg = (state.pressureA + state.pressureB) / 2;
-  state.pressureA = avg;
-  state.pressureB = avg;
+  if (state.blownOut) {
+    state.pressureA = ATM_KPA;
+    state.pressureB = ATM_KPA;
+  } else {
+    const avg = (state.pressureA + state.pressureB) / 2;
+    state.pressureA = avg;
+    state.pressureB = avg;
+  }
   state.valveAOpen = true;
   state.valveBOpen = true;
+  state.overpressureTimerA = 0;
+  state.overpressureTimerB = 0;
+  state.blownOut = false;
+  state.blownTank = null;
+  if (!state.challengeActive) {
+    state.safeHoldSec = 0;
+    state.objectiveComplete = false;
+    objectiveStatus.textContent = 'STANDBY';
+    objectiveStatus.className = 'status-badge safe';
+    objectiveProgress.style.width = '0%';
+  }
   syncUI();
 }
+
+challengeBtn.addEventListener('click', () => {
+  state.blownOut = false;
+  state.blownTank = null;
+  state.overpressureTimerA = 0;
+  state.overpressureTimerB = 0;
+  state.pressureA = ATM_KPA + 8;
+  state.pressureB = ATM_KPA + 10;
+  state.valveAOpen = true;
+  state.valveBOpen = true;
+  state.challengeActive = true;
+  state.safeHoldSec = 0;
+  state.objectiveComplete = false;
+  challengeBtn.textContent = 'Restart Safety Challenge';
+  objectiveStatus.textContent = 'ACTIVE';
+  objectiveStatus.className = 'status-badge warn';
+  syncUI();
+});
 
 resetBtn.addEventListener('click', equalizePressures);
 
@@ -570,8 +634,66 @@ function drawCentralPressureGauge() {
   ctx.restore();
 }
 
-function render() {
+let lastFrameTime = performance.now();
+
+function updateSafetyAndObjectives(dtSec) {
+  if (state.blownOut) {
+    objectiveStatus.textContent = 'BLOWOUT';
+    objectiveStatus.className = 'status-badge crit';
+    objectiveText.textContent = `Tank ${state.blownTank} ruptured! Click Equalize & Reset Rig to recover.`;
+    return;
+  }
+
+  // Track continuous critical overpressure per tank
+  state.overpressureTimerA =
+    state.pressureA >= CRITICAL_REDLINE_KPA ? state.overpressureTimerA + dtSec : 0;
+  state.overpressureTimerB =
+    state.pressureB >= CRITICAL_REDLINE_KPA ? state.overpressureTimerB + dtSec : 0;
+
+  if (state.overpressureTimerA >= BLOWOUT_LIMIT_SEC || state.overpressureTimerB >= BLOWOUT_LIMIT_SEC) {
+    state.blownOut = true;
+    state.blownTank = state.overpressureTimerA >= BLOWOUT_LIMIT_SEC ? 'A' : 'B';
+    if (state.blownTank === 'A') state.pressureA = ATM_KPA;
+    else state.pressureB = ATM_KPA;
+    state.challengeActive = false;
+    syncUI();
+    return;
+  }
+
+  if (state.challengeActive && !state.objectiveComplete) {
+    const t = performance.now() * 0.001;
+    state.pressureA = clampPressure(state.pressureA + (1.7 + 0.5 * Math.sin(t * 1.3)) * dtSec);
+    state.pressureB = clampPressure(state.pressureB + (1.8 + 0.5 * Math.cos(t * 1.1)) * dtSec);
+
+    const bothSafe =
+      state.pressureA < CRITICAL_REDLINE_KPA && state.pressureB < CRITICAL_REDLINE_KPA;
+    if (bothSafe) {
+      state.safeHoldSec = Math.min(OBJECTIVE_TARGET_SEC, state.safeHoldSec + dtSec);
+    } else {
+      state.safeHoldSec = Math.max(0, state.safeHoldSec - dtSec * 1.5);
+    }
+
+    const pct = (state.safeHoldSec / OBJECTIVE_TARGET_SEC) * 100;
+    objectiveProgress.style.width = `${pct.toFixed(1)}%`;
+    objectiveText.textContent = `Hold both tanks < 128.0 kPa: ${state.safeHoldSec.toFixed(1)}s / ${OBJECTIVE_TARGET_SEC.toFixed(0)}s`;
+
+    if (state.safeHoldSec >= OBJECTIVE_TARGET_SEC) {
+      state.objectiveComplete = true;
+      state.challengeActive = false;
+      objectiveStatus.textContent = 'COMPLETE';
+      objectiveStatus.className = 'status-badge safe';
+      objectiveText.textContent = 'Objective complete! Safe pressure levels maintained.';
+    }
+    syncUI();
+  }
+}
+
+function render(now = performance.now()) {
+  const dtSec = Math.min(0.1, (now - lastFrameTime) / 1000);
+  lastFrameTime = now;
+
   handleKeyboardInput();
+  updateSafetyAndObjectives(dtSec);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   // Subtle lab grid
