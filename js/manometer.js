@@ -9,6 +9,7 @@ const FLUIDS = {
 
 const ATM_KPA = 101.3;
 const G = 9.81;
+const BASE_LIQUID_Y = 285;
 
 const state = {
   pressureA: ATM_KPA,
@@ -16,9 +17,13 @@ const state = {
   valveAOpen: true,
   valveBOpen: true,
   fluidKey: 'water',
-  // Smoothed column offset in pixels (positive = left column down, right column up)
-  currentOffsetPx: 0,
-  targetOffsetPx: 0,
+  // Independent liquid column Y positions in pixels
+  currentLeftY: BASE_LIQUID_Y,
+  currentRightY: BASE_LIQUID_Y,
+  targetLeftY: BASE_LIQUID_Y,
+  targetRightY: BASE_LIQUID_Y,
+  h1Cm: 0,
+  h2Cm: 0,
 };
 
 // DOM elements
@@ -37,21 +42,43 @@ const deltaPReadout = document.getElementById('deltaPReadout');
 const deltaHReadout = document.getElementById('deltaHReadout');
 const densityReadout = document.getElementById('densityReadout');
 
-function updatePhysicsTarget() {
-  const effectiveA = state.valveAOpen ? state.pressureA : ATM_KPA;
-  const effectiveB = state.valveBOpen ? state.pressureB : ATM_KPA;
-  const deltaPKPa = effectiveA - effectiveB;
+/**
+ * Basic hydrostatic pressure calculation system:
+ * deltaP = P1 - P2 = rho * g * deltaH
+ */
+function calculateManometerState(p1KPa, p2KPa, density) {
+  const deltaPKPa = p1KPa - p2KPa;
   const deltaPPa = deltaPKPa * 1000;
-  const density = FLUIDS[state.fluidKey].density;
-
-  // Hydrostatic relation: deltaP = rho * g * deltaH
   const deltaHMeters = deltaPPa / (density * G);
   const deltaHCm = deltaHMeters * 100;
 
-  // Map cm to pixels (clamped to tube height)
+  // Independent column heights relative to 0 cm datum
+  const h1Cm = -deltaHCm / 2;
+  const h2Cm = deltaHCm / 2;
+
+  return { deltaPKPa, deltaHCm, h1Cm, h2Cm };
+}
+
+function updatePhysicsTarget() {
+  const effectiveA = state.valveAOpen ? state.pressureA : ATM_KPA;
+  const effectiveB = state.valveBOpen ? state.pressureB : ATM_KPA;
+  const density = FLUIDS[state.fluidKey].density;
+
+  const { deltaPKPa, deltaHCm, h1Cm, h2Cm } = calculateManometerState(
+    effectiveA,
+    effectiveB,
+    density
+  );
+
+  state.h1Cm = h1Cm;
+  state.h2Cm = h2Cm;
+
+  // Map independent cm heights to canvas Y positions (clamped to tube bounds)
   const pxPerCm = state.fluidKey === 'mercury' ? 3.2 : 0.35;
-  const rawOffset = (deltaHCm / 2) * pxPerCm;
-  state.targetOffsetPx = Math.max(-105, Math.min(105, rawOffset));
+  const clampOffset = (offset) => Math.max(-105, Math.min(105, offset));
+
+  state.targetLeftY = BASE_LIQUID_Y - clampOffset(h1Cm * pxPerCm);
+  state.targetRightY = BASE_LIQUID_Y - clampOffset(h2Cm * pxPerCm);
 
   deltaPReadout.textContent = `${deltaPKPa.toFixed(2)} kPa`;
   deltaHReadout.textContent = `${deltaHCm.toFixed(1)} cm`;
@@ -213,10 +240,8 @@ function drawUTubeManometer() {
   const rightX = cx + armSpacing;
   const topY = 130;
   const bottomY = 420;
-  const baseLiquidY = 285;
-
-  const leftSurfaceY = baseLiquidY + state.currentOffsetPx;
-  const rightSurfaceY = baseLiquidY - state.currentOffsetPx;
+  const leftSurfaceY = state.currentLeftY;
+  const rightSurfaceY = state.currentRightY;
   const fluid = FLUIDS[state.fluidKey];
 
   // Connecting pipes from tanks to U-tube
@@ -321,8 +346,9 @@ function render() {
     ctx.stroke();
   }
 
-  // Smoothly animate liquid columns
-  state.currentOffsetPx += (state.targetOffsetPx - state.currentOffsetPx) * 0.12;
+  // Smoothly animate independent liquid columns
+  state.currentLeftY += (state.targetLeftY - state.currentLeftY) * 0.12;
+  state.currentRightY += (state.targetRightY - state.currentRightY) * 0.12;
 
   drawUTubeManometer();
   drawTank(50, 170, 130, 160, 'TANK A', state.pressureA, '#38bdf8', state.valveAOpen);
