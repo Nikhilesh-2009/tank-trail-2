@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Interactive U-Tube Manometer Rig</title>
+  <link rel="stylesheet" href="css/manometer.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div>
+        <h1>U-Tube Manometer Rig</h1>
+        <p class="subtitle">Interactive dual-column hydrostatic pressure &amp; tank control system</p>
+      </div>
+      <div class="readout-strip">
+        <div class="readout-card">
+          <span class="label">ΔP (P₁ - P₂)</span>
+          <span class="value" id="deltaPReadout">0.00 kPa</span>
+        </div>
+        <div class="readout-card">
+          <span class="label">Column Δh</span>
+          <span class="value" id="deltaHReadout">0.0 cm</span>
+        </div>
+        <div class="readout-card">
+          <span class="label">Fluid Density (ρ)</span>
+          <span class="value" id="densityReadout">1000 kg/m³</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="canvas-panel">
+        <canvas id="manometerCanvas" width="900" height="540"></canvas>
+      </section>
+
+      <aside class="controls-panel">
+        <h2>Control Components</h2>
+
+        <div class="control-group">
+          <div class="group-header">
+            <span class="dot tank-a"></span>
+            <h3>Tank A (Left)</h3>
+          </div>
+          <label for="pressureA">
+            Pressure P₁: <strong id="pressureAVal">101.3 kPa</strong>
+          </label>
+          <input type="range" id="pressureA" min="85" max="135" step="0.1" value="101.3" />
+          <div class="btn-row">
+            <button id="valveABtn" class="valve-btn active">Valve A: OPEN</button>
+            <button id="ventABtn" class="secondary-btn">Vent to Atm</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="group-header">
+            <span class="dot tank-b"></span>
+            <h3>Tank B (Right)</h3>
+          </div>
+          <label for="pressureB">
+            Pressure P₂: <strong id="pressureBVal">101.3 kPa</strong>
+          </label>
+          <input type="range" id="pressureB" min="85" max="135" step="0.1" value="101.3" />
+          <div class="btn-row">
+            <button id="valveBBtn" class="valve-btn active">Valve B: OPEN</button>
+            <button id="ventBBtn" class="secondary-btn">Vent to Atm</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <h3>Manometer Fluid</h3>
+          <select id="fluidSelect">
+            <option value="water">Water (ρ = 1,000 kg/m³)</option>
+            <option value="oil">Mineral Oil (ρ = 850 kg/m³)</option>
+            <option value="mercury">Mercury (ρ = 13,534 kg/m³)</option>
+          </select>
+        </div>
+
+        <button id="resetBtn" class="reset-btn">Equalize &amp; Reset Rig</button>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module" src="js/manometer.js"></script>
+</body>
+</html>

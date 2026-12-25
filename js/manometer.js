@@ -1,0 +1,335 @@
+const canvas = document.getElementById('manometerCanvas');
+const ctx = canvas.getContext('2d');
+
+const FLUIDS = {
+  water: { name: 'Water', density: 1000, color: '#38bdf8', highlight: '#bae6fd' },
+  oil: { name: 'Mineral Oil', density: 850, color: '#facc15', highlight: '#fef08a' },
+  mercury: { name: 'Mercury', density: 13534, color: '#94a3b8', highlight: '#e2e8f0' },
+};
+
+const ATM_KPA = 101.3;
+const G = 9.81;
+
+const state = {
+  pressureA: ATM_KPA,
+  pressureB: ATM_KPA,
+  valveAOpen: true,
+  valveBOpen: true,
+  fluidKey: 'water',
+  // Smoothed column offset in pixels (positive = left column down, right column up)
+  currentOffsetPx: 0,
+  targetOffsetPx: 0,
+};
+
+// DOM elements
+const pressureAInput = document.getElementById('pressureA');
+const pressureBInput = document.getElementById('pressureB');
+const pressureAVal = document.getElementById('pressureAVal');
+const pressureBVal = document.getElementById('pressureBVal');
+const valveABtn = document.getElementById('valveABtn');
+const valveBBtn = document.getElementById('valveBBtn');
+const ventABtn = document.getElementById('ventABtn');
+const ventBBtn = document.getElementById('ventBBtn');
+const fluidSelect = document.getElementById('fluidSelect');
+const resetBtn = document.getElementById('resetBtn');
+
+const deltaPReadout = document.getElementById('deltaPReadout');
+const deltaHReadout = document.getElementById('deltaHReadout');
+const densityReadout = document.getElementById('densityReadout');
+
+function updatePhysicsTarget() {
+  const effectiveA = state.valveAOpen ? state.pressureA : ATM_KPA;
+  const effectiveB = state.valveBOpen ? state.pressureB : ATM_KPA;
+  const deltaPKPa = effectiveA - effectiveB;
+  const deltaPPa = deltaPKPa * 1000;
+  const density = FLUIDS[state.fluidKey].density;
+
+  // Hydrostatic relation: deltaP = rho * g * deltaH
+  const deltaHMeters = deltaPPa / (density * G);
+  const deltaHCm = deltaHMeters * 100;
+
+  // Map cm to pixels (clamped to tube height)
+  const pxPerCm = state.fluidKey === 'mercury' ? 3.2 : 0.35;
+  const rawOffset = (deltaHCm / 2) * pxPerCm;
+  state.targetOffsetPx = Math.max(-105, Math.min(105, rawOffset));
+
+  deltaPReadout.textContent = `${deltaPKPa.toFixed(2)} kPa`;
+  deltaHReadout.textContent = `${deltaHCm.toFixed(1)} cm`;
+  densityReadout.textContent = `${density.toLocaleString()} kg/m³`;
+}
+
+function syncUI() {
+  pressureAInput.value = state.pressureA;
+  pressureBInput.value = state.pressureB;
+  pressureAVal.textContent = `${state.pressureA.toFixed(1)} kPa`;
+  pressureBVal.textContent = `${state.pressureB.toFixed(1)} kPa`;
+
+  valveABtn.textContent = state.valveAOpen ? 'Valve A: OPEN' : 'Valve A: CLOSED';
+  valveABtn.className = `valve-btn ${state.valveAOpen ? 'active' : 'closed'}`;
+
+  valveBBtn.textContent = state.valveBOpen ? 'Valve B: OPEN' : 'Valve B: CLOSED';
+  valveBBtn.className = `valve-btn ${state.valveBOpen ? 'active' : 'closed'}`;
+
+  updatePhysicsTarget();
+}
+
+pressureAInput.addEventListener('input', (e) => {
+  state.pressureA = parseFloat(e.target.value);
+  syncUI();
+});
+
+pressureBInput.addEventListener('input', (e) => {
+  state.pressureB = parseFloat(e.target.value);
+  syncUI();
+});
+
+valveABtn.addEventListener('click', () => {
+  state.valveAOpen = !state.valveAOpen;
+  syncUI();
+});
+
+valveBBtn.addEventListener('click', () => {
+  state.valveBOpen = !state.valveBOpen;
+  syncUI();
+});
+
+ventABtn.addEventListener('click', () => {
+  state.pressureA = ATM_KPA;
+  syncUI();
+});
+
+ventBBtn.addEventListener('click', () => {
+  state.pressureB = ATM_KPA;
+  syncUI();
+});
+
+fluidSelect.addEventListener('change', (e) => {
+  state.fluidKey = e.target.value;
+  syncUI();
+});
+
+resetBtn.addEventListener('click', () => {
+  state.pressureA = ATM_KPA;
+  state.pressureB = ATM_KPA;
+  state.valveAOpen = true;
+  state.valveBOpen = true;
+  syncUI();
+});
+
+function drawTank(x, y, w, h, label, pressure, accentColor, isOpen) {
+  ctx.save();
+
+  // Tank body
+  const grad = ctx.createLinearGradient(x, y, x + w, y);
+  grad.addColorStop(0, '#1e293b');
+  grad.addColorStop(0.5, '#334155');
+  grad.addColorStop(1, '#1e293b');
+  ctx.fillStyle = grad;
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 2.5;
+
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  // Internal pressure fill indicator
+  const fillRatio = (pressure - 85) / (135 - 85);
+  const fillH = Math.max(12, fillRatio * (h - 24));
+  ctx.fillStyle = accentColor;
+  ctx.globalAlpha = 0.28;
+  ctx.beginPath();
+  ctx.roundRect(x + 8, y + h - 10 - fillH, w - 16, fillH, 8);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // Tank label & pressure
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 15px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(label, x + w / 2, y + 28);
+
+  ctx.fillStyle = accentColor;
+  ctx.font = 'bold 18px system-ui, sans-serif';
+  ctx.fillText(`${pressure.toFixed(1)} kPa`, x + w / 2, y + h / 2 + 6);
+
+  // Analog pressure gauge on top of tank
+  const gx = x + w / 2;
+  const gy = y - 28;
+  ctx.fillStyle = '#0f172a';
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(gx, gy, 20, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  const needleAngle = -Math.PI * 0.8 + fillRatio * Math.PI * 1.6;
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(gx, gy);
+  ctx.lineTo(gx + Math.cos(needleAngle) * 14, gy + Math.sin(needleAngle) * 14);
+  ctx.stroke();
+
+  // Status badge
+  ctx.fillStyle = isOpen ? '#22c55e' : '#ef4444';
+  ctx.font = 'bold 11px system-ui, sans-serif';
+  ctx.fillText(isOpen ? 'CONNECTED' : 'ISOLATED', x + w / 2, y + h - 16);
+
+  ctx.restore();
+}
+
+function drawValve(x, y, isOpen) {
+  ctx.save();
+  ctx.fillStyle = isOpen ? '#0284c7' : '#991b1b';
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x, y, 13, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Valve handle
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  if (isOpen) {
+    ctx.moveTo(x - 10, y);
+    ctx.lineTo(x + 10, y);
+  } else {
+    ctx.moveTo(x, y - 10);
+    ctx.lineTo(x, y + 10);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawUTubeManometer() {
+  const cx = canvas.width / 2;
+  const tubeRadius = 18;
+  const armSpacing = 95;
+  const leftX = cx - armSpacing;
+  const rightX = cx + armSpacing;
+  const topY = 130;
+  const bottomY = 420;
+  const baseLiquidY = 285;
+
+  const leftSurfaceY = baseLiquidY + state.currentOffsetPx;
+  const rightSurfaceY = baseLiquidY - state.currentOffsetPx;
+  const fluid = FLUIDS[state.fluidKey];
+
+  // Connecting pipes from tanks to U-tube
+  ctx.save();
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 10;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Left pipe
+  ctx.beginPath();
+  ctx.moveTo(180, 240);
+  ctx.lineTo(leftX, 240);
+  ctx.lineTo(leftX, topY);
+  ctx.stroke();
+
+  // Right pipe
+  ctx.beginPath();
+  ctx.moveTo(720, 240);
+  ctx.lineTo(rightX, 240);
+  ctx.lineTo(rightX, topY);
+  ctx.stroke();
+  ctx.restore();
+
+  // Draw valves on pipes
+  drawValve(265, 240, state.valveAOpen);
+  drawValve(635, 240, state.valveBOpen);
+
+  // Draw liquid inside U-tube
+  ctx.save();
+  ctx.strokeStyle = fluid.color;
+  ctx.lineWidth = tubeRadius * 2 - 6;
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'round';
+
+  ctx.beginPath();
+  ctx.moveTo(leftX, leftSurfaceY);
+  ctx.lineTo(leftX, bottomY - armSpacing);
+  ctx.arc(cx, bottomY - armSpacing, armSpacing, Math.PI, 0, true);
+  ctx.lineTo(rightX, rightSurfaceY);
+  ctx.stroke();
+
+  // Meniscus highlights
+  ctx.fillStyle = fluid.highlight;
+  ctx.fillRect(leftX - tubeRadius + 4, leftSurfaceY - 2, (tubeRadius - 4) * 2, 4);
+  ctx.fillRect(rightX - tubeRadius + 4, rightSurfaceY - 2, (tubeRadius - 4) * 2, 4);
+  ctx.restore();
+
+  // Glass U-tube outline
+  ctx.save();
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(leftX - tubeRadius, topY);
+  ctx.lineTo(leftX - tubeRadius, bottomY - armSpacing);
+  ctx.arc(cx, bottomY - armSpacing, armSpacing + tubeRadius, Math.PI, 0, true);
+  ctx.lineTo(rightX + tubeRadius, topY);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(leftX + tubeRadius, topY);
+  ctx.lineTo(leftX + tubeRadius, bottomY - armSpacing);
+  ctx.arc(cx, bottomY - armSpacing, armSpacing - tubeRadius, Math.PI, 0, true);
+  ctx.lineTo(rightX - tubeRadius, topY);
+  ctx.stroke();
+  ctx.restore();
+
+  // Center measurement scale
+  ctx.save();
+  ctx.strokeStyle = '#64748b';
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  for (let y = 160; y <= 380; y += 20) {
+    const isZero = y === 280;
+    ctx.lineWidth = isZero ? 2 : 1;
+    ctx.beginPath();
+    ctx.moveTo(cx - (isZero ? 18 : 10), y);
+    ctx.lineTo(cx + (isZero ? 18 : 10), y);
+    ctx.stroke();
+  }
+  ctx.fillText('0 cm', cx, 274);
+  ctx.restore();
+}
+
+function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Subtle lab grid
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < canvas.width; x += 40) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, canvas.height);
+    ctx.stroke();
+  }
+  for (let y = 0; y < canvas.height; y += 40) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(canvas.width, y);
+    ctx.stroke();
+  }
+
+  // Smoothly animate liquid columns
+  state.currentOffsetPx += (state.targetOffsetPx - state.currentOffsetPx) * 0.12;
+
+  drawUTubeManometer();
+  drawTank(50, 170, 130, 160, 'TANK A', state.pressureA, '#38bdf8', state.valveAOpen);
+  drawTank(720, 170, 130, 160, 'TANK B', state.pressureB, '#fb923c', state.valveBOpen);
+
+  requestAnimationFrame(render);
+}
+
+syncUI();
+requestAnimationFrame(render);
