@@ -30,6 +30,7 @@ const state = {
   targetRightY: BASE_LIQUID_Y,
   h1Cm: 0,
   h2Cm: 0,
+  isBalanced: true,
 };
 
 // DOM elements
@@ -78,6 +79,7 @@ function updatePhysicsTarget() {
 
   state.h1Cm = h1Cm;
   state.h2Cm = h2Cm;
+  state.isBalanced = Math.abs(deltaPKPa) < 0.05;
 
   // Map independent cm heights to canvas Y positions (clamped to tube bounds)
   const pxPerCm = state.fluidKey === 'mercury' ? 3.2 : 0.35;
@@ -141,13 +143,16 @@ fluidSelect.addEventListener('change', (e) => {
   syncUI();
 });
 
-resetBtn.addEventListener('click', () => {
-  state.pressureA = ATM_KPA;
-  state.pressureB = ATM_KPA;
+function equalizePressures() {
+  const avg = (state.pressureA + state.pressureB) / 2;
+  state.pressureA = avg;
+  state.pressureB = avg;
   state.valveAOpen = true;
   state.valveBOpen = true;
   syncUI();
-});
+}
+
+resetBtn.addEventListener('click', equalizePressures);
 
 function clampPressure(val) {
   return Math.max(MIN_KPA, Math.min(MAX_KPA, val));
@@ -155,6 +160,10 @@ function clampPressure(val) {
 
 // Keyboard controls for smooth, accurate pressure/level adjustment
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyE') {
+    equalizePressures();
+    return;
+  }
   if (e.code === 'KeyR') {
     state.pressureA = ATM_KPA;
     state.pressureB = ATM_KPA;
@@ -414,8 +423,32 @@ function drawUTubeManometer() {
     ctx.lineTo(cx + (isZero ? 18 : 10), y);
     ctx.stroke();
   }
-  ctx.fillText('0 cm', cx, 274);
-  ctx.restore();
+  // Visual feedback when pressure is balanced
+  if (state.isBalanced) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(34, 197, 94, 0.75)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(leftX - tubeRadius - 12, BASE_LIQUID_Y);
+    ctx.lineTo(rightX + tubeRadius + 12, BASE_LIQUID_Y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = 'rgba(21, 128, 61, 0.9)';
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(cx - 82, 72, 164, 28, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#f0fdf4';
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('PRESSURE BALANCED', cx, 90);
+    ctx.restore();
+  }
 }
 
 function render() {
