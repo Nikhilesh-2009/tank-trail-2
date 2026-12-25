@@ -18,26 +18,58 @@ export class Game {
     this.score = 0;
     this.health = 100;
     this.damageCooldown = 0;
+    this.level = 1;
     this.levelComplete = false;
+    this.loadLevel(1);
+  }
 
-    // Slow-moving ice creatures patrolling the frozen lake
-    this.creatures = [
-      new IceCreature(360, 200, 75, 24),
-      new IceCreature(580, 430, 85, 26),
-      new IceCreature(720, 220, 65, 22),
-    ];
+  loadLevel(levelNum) {
+    this.level = levelNum;
+    this.levelComplete = false;
+    this.player.x = 90;
+    this.player.y = this.height / 2;
 
-    // Basic manometer pressure-balancing stations
-    this.stations = [
-      { id: 1, x: 300, y: 470, p1: 114.0, p2: 101.3, solved: false },
-      { id: 2, x: 650, y: 170, p1: 95.0, p2: 108.0, solved: false },
-    ];
+    if (levelNum === 1) {
+      this.creatures = [
+        new IceCreature(360, 200, 75, 24),
+        new IceCreature(580, 430, 85, 26),
+        new IceCreature(720, 220, 65, 22),
+      ];
+      this.icebergs = [];
+      this.stations = [
+        { id: 1, x: 300, y: 470, p1: 114.0, p2: 101.3, solved: false, drift: 0 },
+        { id: 2, x: 650, y: 170, p1: 95.0, p2: 108.0, solved: false, drift: 0 },
+      ];
+    } else {
+      // Level 2: Snowy Mountains, Frozen Bridges & Narrow Channels
+      this.creatures = [
+        new IceCreature(310, 220, 70, 52),
+        new IceCreature(500, 420, 80, 58),
+        new IceCreature(690, 260, 75, 62),
+        new IceCreature(760, 460, 60, 55),
+      ];
+      this.icebergs = [
+        { x: 260, y: 140, vy: 42, r: 26 },
+        { x: 480, y: 500, vy: -48, r: 30 },
+        { x: 660, y: 160, vy: 45, r: 24 },
+      ];
+      this.stations = [
+        { id: 1, x: 240, y: 470, p1: 118.0, p2: 102.0, solved: false, drift: 1.4 },
+        { id: 2, x: 490, y: 170, p1: 92.0, p2: 110.0, solved: false, drift: 1.8 },
+        { id: 3, x: 740, y: 440, p1: 122.0, p2: 105.0, solved: false, drift: 2.0 },
+      ];
+    }
     this.exitGate = { x: 880, y: this.height / 2, radius: 34 };
   }
 
   update(dt) {
     this.environment.update(dt);
-    if (this.levelComplete) return;
+    if (this.levelComplete) {
+      if (this.level === 1 && this.input.keys['KeyN']) {
+        this.loadLevel(2);
+      }
+      return;
+    }
 
     this.player.update(dt, this.input, this.width, this.height);
     if (this.damageCooldown > 0) this.damageCooldown -= dt;
@@ -53,10 +85,27 @@ export class Game {
       }
     }
 
+    // Moving iceberg obstacles (Level 2)
+    for (const b of this.icebergs) {
+      b.y += b.vy * dt;
+      if (b.y < 110 || b.y > this.height - 90) b.vy *= -1;
+      const dist = Math.hypot(this.player.x - b.x, this.player.y - b.y);
+      if (dist < b.r + 22 && this.damageCooldown <= 0) {
+        this.health = Math.max(0, this.health - 12);
+        this.damageCooldown = 1.0;
+        const healthEl = document.getElementById('health');
+        if (healthEl) healthEl.textContent = this.health;
+      }
+    }
+
     // Handle pressure-balancing at nearby manometer stations
     const activeStation = this.getNearbyStation();
     if (activeStation && !activeStation.solved) {
-      const rate = 12 * dt;
+      if (activeStation.drift) {
+        activeStation.p2 =
+          106 + Math.sin(performance.now() * 0.0015 * activeStation.drift) * 6;
+      }
+      const rate = 14 * dt;
       if (this.input.keys['KeyQ']) activeStation.p1 -= rate;
       if (this.input.keys['KeyE']) activeStation.p1 += rate;
       activeStation.p1 = Math.max(85, Math.min(135, activeStation.p1));
@@ -94,7 +143,26 @@ export class Game {
     this.ctx.clearRect(0, 0, this.width, this.height);
 
     this.environment.draw(this.ctx);
+    if (this.level === 2) this.drawLevel2Landscape();
     this.drawStationsAndGate();
+
+    for (const b of this.icebergs) {
+      this.ctx.save();
+      this.ctx.translate(b.x, b.y);
+      this.ctx.fillStyle = '#e0f2fe';
+      this.ctx.strokeStyle = '#7dd3fc';
+      this.ctx.lineWidth = 2;
+      this.ctx.beginPath();
+      this.ctx.moveTo(-b.r, 4);
+      this.ctx.lineTo(-b.r * 0.4, -b.r * 0.85);
+      this.ctx.lineTo(b.r * 0.5, -b.r * 0.7);
+      this.ctx.lineTo(b.r, 6);
+      this.ctx.lineTo(b.r * 0.3, b.r * 0.8);
+      this.ctx.closePath();
+      this.ctx.fill();
+      this.ctx.stroke();
+      this.ctx.restore();
+    }
 
     for (const c of this.creatures) {
       c.draw(this.ctx);
@@ -153,6 +221,52 @@ export class Game {
     ctx.restore();
   }
 
+  drawLevel2Landscape() {
+    const ctx = this.ctx;
+    ctx.save();
+
+    // Narrow icy channels
+    ctx.fillStyle = 'rgba(14, 116, 144, 0.35)';
+    ctx.fillRect(230, 80, 60, this.height - 160);
+    ctx.fillRect(450, 80, 60, this.height - 160);
+    ctx.fillRect(630, 80, 60, this.height - 160);
+
+    // Frozen bridges across channels
+    const bridges = [
+      { x: 225, y: 290, w: 70, h: 60 },
+      { x: 445, y: 200, w: 70, h: 60 },
+      { x: 625, y: 360, w: 70, h: 60 },
+    ];
+    for (const br of bridges) {
+      ctx.fillStyle = '#bae6fd';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.fillRect(br.x, br.y, br.w, br.h);
+      ctx.strokeRect(br.x, br.y, br.w, br.h);
+    }
+
+    // Snowy mountain peaks along top border
+    ctx.fillStyle = '#cbd5e1';
+    for (let x = 40; x < this.width; x += 140) {
+      ctx.beginPath();
+      ctx.moveTo(x - 55, 70);
+      ctx.lineTo(x, 12);
+      ctx.lineTo(x + 55, 70);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.moveTo(x - 20, 34);
+      ctx.lineTo(x, 12);
+      ctx.lineTo(x + 20, 34);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#cbd5e1';
+    }
+
+    ctx.restore();
+  }
+
   drawLevelOverlay() {
     const ctx = this.ctx;
     const solvedCount = this.stations.filter((s) => s.solved).length;
@@ -165,7 +279,8 @@ export class Game {
 
     ctx.fillStyle = '#f8fafc';
     ctx.font = 'bold 12px system-ui, sans-serif';
-    ctx.fillText(`Level 1: Frozen Lake (${solvedCount}/${this.stations.length} Stations)`, 24, 72);
+    const levelName = this.level === 1 ? 'Level 1: Frozen Lake' : 'Level 2: Snowy Mountains';
+    ctx.fillText(`${levelName} (${solvedCount}/${this.stations.length} Stations)`, 24, 72);
     ctx.fillStyle = '#94a3b8';
     ctx.font = '11px system-ui, sans-serif';
     ctx.fillText('Drive near M-1 / M-2 and hold Q / E to balance P₁ = P₂', 24, 92);
@@ -198,10 +313,16 @@ export class Game {
       ctx.fillStyle = '#4ade80';
       ctx.font = 'bold 18px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('LEVEL 1 COMPLETE!', this.width / 2, this.height / 2 - 8);
+      ctx.fillText(`LEVEL ${this.level} COMPLETE!`, this.width / 2, this.height / 2 - 8);
       ctx.fillStyle = '#e2e8f0';
       ctx.font = '12px system-ui, sans-serif';
-      ctx.fillText('All Frozen Lake manometer stations balanced.', this.width / 2, this.height / 2 + 18);
+      ctx.fillText(
+        this.level === 1
+          ? 'Press N to enter Level 2: Snowy Mountains.'
+          : 'All Snowy Mountain manometer stations balanced!',
+        this.width / 2,
+        this.height / 2 + 18
+      );
     }
     ctx.restore();
   }
