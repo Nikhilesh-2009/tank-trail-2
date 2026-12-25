@@ -10,6 +10,8 @@ const FLUIDS = {
 const ATM_KPA = 101.3;
 const MIN_KPA = 85;
 const MAX_KPA = 135;
+const WARNING_KPA = 120;
+const CRITICAL_REDLINE_KPA = 128;
 const G = 9.81;
 const BASE_LIQUID_Y = 285;
 
@@ -462,13 +464,23 @@ function drawCentralPressureGauge() {
   const startAngle = Math.PI * 0.75;
   const endAngle = Math.PI * 2.25;
   const needleAngle = startAngle + ratio * (endAngle - startAngle);
+  const redlineRatio = (CRITICAL_REDLINE_KPA - MIN_KPA) / (MAX_KPA - MIN_KPA);
+  const redlineAngle = startAngle + redlineRatio * (endAngle - startAngle);
+
+  const isCritical = state.currentGaugeKPa >= CRITICAL_REDLINE_KPA;
+  const isWarning = !isCritical && state.currentGaugeKPa >= WARNING_KPA;
+  const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.01);
 
   ctx.save();
 
-  // Gauge housing
+  // Gauge housing (pulses red at critical redline)
   ctx.fillStyle = '#0f172a';
-  ctx.strokeStyle = '#475569';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = isCritical
+    ? `rgba(239, 68, 68, ${0.55 + 0.45 * pulse})`
+    : isWarning
+      ? '#f59e0b'
+      : '#475569';
+  ctx.lineWidth = isCritical ? 4.5 : 3;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.fill();
@@ -505,8 +517,16 @@ function drawCentralPressureGauge() {
     ctx.stroke();
   }
 
+  // Critical redline limit marker
+  ctx.strokeStyle = '#ef4444';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(cx + Math.cos(redlineAngle) * (r - 17), cy + Math.sin(redlineAngle) * (r - 17));
+  ctx.lineTo(cx + Math.cos(redlineAngle) * (r - 2), cy + Math.sin(redlineAngle) * (r - 2));
+  ctx.stroke();
+
   // Animated needle
-  ctx.strokeStyle = '#f8fafc';
+  ctx.strokeStyle = isCritical ? '#ef4444' : isWarning ? '#fbbf24' : '#f8fafc';
   ctx.lineWidth = 2.5;
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -520,7 +540,7 @@ function drawCentralPressureGauge() {
   ctx.fill();
 
   // Digital readout & label
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = isCritical ? '#f87171' : isWarning ? '#fbbf24' : '#f8fafc';
   ctx.font = 'bold 12px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(`${state.currentGaugeKPa.toFixed(1)} kPa`, cx, cy + 26);
@@ -528,6 +548,24 @@ function drawCentralPressureGauge() {
   ctx.fillStyle = '#94a3b8';
   ctx.font = 'bold 10px system-ui, sans-serif';
   ctx.fillText('SYSTEM PRESSURE', cx, cy + r + 14);
+
+  // Warning / Critical Overpressure indicator banner
+  if (isCritical || isWarning) {
+    const label = isCritical ? 'CRITICAL OVERPRESSURE' : 'HIGH PRESSURE WARNING';
+    ctx.fillStyle = isCritical
+      ? `rgba(153, 27, 27, ${0.75 + 0.25 * pulse})`
+      : 'rgba(146, 64, 14, 0.9)';
+    ctx.strokeStyle = isCritical ? '#ef4444' : '#f59e0b';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(cx - 98, 32, 196, 26, 13);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#fef2f2';
+    ctx.font = 'bold 11px system-ui, sans-serif';
+    ctx.fillText(label, cx, 49);
+  }
 
   ctx.restore();
 }
