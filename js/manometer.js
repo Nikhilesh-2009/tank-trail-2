@@ -44,6 +44,8 @@ const state = {
   challengeActive: false,
   safeHoldSec: 0,
   objectiveComplete: false,
+  tutorialActive: false,
+  tutorialStep: 0,
 };
 
 // DOM elements
@@ -67,6 +69,9 @@ const objectiveStatus = document.getElementById('objectiveStatus');
 const objectiveText = document.getElementById('objectiveText');
 const objectiveProgress = document.getElementById('objectiveProgress');
 const challengeBtn = document.getElementById('challengeBtn');
+const tutorialBadge = document.getElementById('tutorialBadge');
+const tutorialText = document.getElementById('tutorialText');
+const tutorialBtn = document.getElementById('tutorialBtn');
 
 /**
  * Basic hydrostatic pressure calculation system:
@@ -218,6 +223,65 @@ challengeBtn.addEventListener('click', () => {
   challengeBtn.textContent = 'Restart Safety Challenge';
   objectiveStatus.textContent = 'ACTIVE';
   objectiveStatus.className = 'status-badge warn';
+  syncUI();
+});
+
+const TUTORIAL_STEPS = [
+  {
+    prompt: 'Step 1/4: Raise Tank A (P₁) above 108.0 kPa using the slider, W key, or left-column drag.',
+    check: () => state.pressureA >= 108.0,
+  },
+  {
+    prompt: 'Step 2/4: Balance the manometer! Match Tank B (P₂) to Tank A (|ΔP| < 0.5 kPa) or press E.',
+    check: () => Math.abs(state.pressureA - state.pressureB) < 0.5 && state.pressureA >= 107.0,
+  },
+  {
+    prompt: 'Step 3/4: Isolate a tank by clicking Valve A or Valve B to close it.',
+    check: () => !state.valveAOpen || !state.valveBOpen,
+  },
+  {
+    prompt: 'Step 4/4: Reopen valves and vent either tank to Atm (101.3 kPa) using Vent to Atm or R.',
+    check: () =>
+      state.valveAOpen &&
+      state.valveBOpen &&
+      (Math.abs(state.pressureA - ATM_KPA) < 0.2 || Math.abs(state.pressureB - ATM_KPA) < 0.2),
+  },
+];
+
+function updateTutorial() {
+  if (!state.tutorialActive) return;
+  const step = TUTORIAL_STEPS[state.tutorialStep];
+  if (!step) return;
+
+  if (step.check()) {
+    state.tutorialStep += 1;
+    if (state.tutorialStep >= TUTORIAL_STEPS.length) {
+      state.tutorialActive = false;
+      tutorialBadge.textContent = 'COMPLETE';
+      tutorialBadge.className = 'status-badge safe';
+      tutorialText.textContent = 'Tutorial complete! You are ready for the Safety Challenge.';
+      tutorialBtn.textContent = 'Replay Guided Tutorial';
+    } else {
+      tutorialBadge.textContent = `STEP ${state.tutorialStep + 1}/4`;
+      tutorialText.textContent = TUTORIAL_STEPS[state.tutorialStep].prompt;
+    }
+  }
+}
+
+tutorialBtn.addEventListener('click', () => {
+  state.challengeActive = false;
+  state.blownOut = false;
+  state.blownTank = null;
+  state.pressureA = ATM_KPA;
+  state.pressureB = ATM_KPA;
+  state.valveAOpen = true;
+  state.valveBOpen = true;
+  state.tutorialActive = true;
+  state.tutorialStep = 0;
+  tutorialBadge.textContent = 'STEP 1/4';
+  tutorialBadge.className = 'status-badge warn';
+  tutorialText.textContent = TUTORIAL_STEPS[0].prompt;
+  tutorialBtn.textContent = 'Restart Guided Tutorial';
   syncUI();
 });
 
@@ -694,6 +758,7 @@ function render(now = performance.now()) {
 
   handleKeyboardInput();
   updateSafetyAndObjectives(dtSec);
+  updateTutorial();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   // Subtle lab grid
