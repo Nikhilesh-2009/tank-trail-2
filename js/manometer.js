@@ -31,6 +31,8 @@ const state = {
   h1Cm: 0,
   h2Cm: 0,
   isBalanced: true,
+  currentGaugeKPa: ATM_KPA,
+  targetGaugeKPa: ATM_KPA,
 };
 
 // DOM elements
@@ -80,6 +82,7 @@ function updatePhysicsTarget() {
   state.h1Cm = h1Cm;
   state.h2Cm = h2Cm;
   state.isBalanced = Math.abs(deltaPKPa) < 0.05;
+  state.targetGaugeKPa = (effectiveA + effectiveB) / 2;
 
   // Map independent cm heights to canvas Y positions (clamped to tube bounds)
   const pxPerCm = state.fluidKey === 'mercury' ? 3.2 : 0.35;
@@ -451,6 +454,84 @@ function drawUTubeManometer() {
   }
 }
 
+function drawCentralPressureGauge() {
+  const cx = canvas.width / 2;
+  const cy = 472;
+  const r = 48;
+  const ratio = (state.currentGaugeKPa - MIN_KPA) / (MAX_KPA - MIN_KPA);
+  const startAngle = Math.PI * 0.75;
+  const endAngle = Math.PI * 2.25;
+  const needleAngle = startAngle + ratio * (endAngle - startAngle);
+
+  ctx.save();
+
+  // Gauge housing
+  ctx.fillStyle = '#0f172a';
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Color-coded pressure zone arcs (Low: blue, Normal: green, High: red)
+  const zones = [
+    { from: 0, to: 0.25, color: '#38bdf8' },
+    { from: 0.25, to: 0.65, color: '#22c55e' },
+    { from: 0.65, to: 1, color: '#ef4444' },
+  ];
+  for (const z of zones) {
+    ctx.strokeStyle = z.color;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(
+      cx,
+      cy,
+      r - 8,
+      startAngle + z.from * (endAngle - startAngle),
+      startAngle + z.to * (endAngle - startAngle)
+    );
+    ctx.stroke();
+  }
+
+  // Dial tick marks
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i <= 10; i++) {
+    const a = startAngle + (i / 10) * (endAngle - startAngle);
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * (r - 13), cy + Math.sin(a) * (r - 13));
+    ctx.lineTo(cx + Math.cos(a) * (r - 5), cy + Math.sin(a) * (r - 5));
+    ctx.stroke();
+  }
+
+  // Animated needle
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + Math.cos(needleAngle) * (r - 14), cy + Math.sin(needleAngle) * (r - 14));
+  ctx.stroke();
+
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Digital readout & label
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 12px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`${state.currentGaugeKPa.toFixed(1)} kPa`, cx, cy + 26);
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = 'bold 10px system-ui, sans-serif';
+  ctx.fillText('SYSTEM PRESSURE', cx, cy + r + 14);
+
+  ctx.restore();
+}
+
 function render() {
   handleKeyboardInput();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -471,11 +552,13 @@ function render() {
     ctx.stroke();
   }
 
-  // Smoothly animate independent liquid columns
+  // Smoothly animate independent liquid columns & central gauge needle
   state.currentLeftY += (state.targetLeftY - state.currentLeftY) * 0.12;
   state.currentRightY += (state.targetRightY - state.currentRightY) * 0.12;
+  state.currentGaugeKPa += (state.targetGaugeKPa - state.currentGaugeKPa) * 0.12;
 
   drawUTubeManometer();
+  drawCentralPressureGauge();
   drawTank(50, 170, 130, 160, 'TANK A', state.pressureA, '#38bdf8', state.valveAOpen);
   drawTank(720, 170, 130, 160, 'TANK B', state.pressureB, '#fb923c', state.valveBOpen);
 
