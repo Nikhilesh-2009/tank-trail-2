@@ -8,8 +8,14 @@ const FLUIDS = {
 };
 
 const ATM_KPA = 101.3;
+const MIN_KPA = 85;
+const MAX_KPA = 135;
 const G = 9.81;
 const BASE_LIQUID_Y = 285;
+
+const activeKeys = new Set();
+let dragTarget = null; // 'left' | 'right' | null
+let lastDragY = 0;
 
 const state = {
   pressureA: ATM_KPA,
@@ -142,6 +148,91 @@ resetBtn.addEventListener('click', () => {
   state.valveBOpen = true;
   syncUI();
 });
+
+function clampPressure(val) {
+  return Math.max(MIN_KPA, Math.min(MAX_KPA, val));
+}
+
+// Keyboard controls for smooth, accurate pressure/level adjustment
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyR') {
+    state.pressureA = ATM_KPA;
+    state.pressureB = ATM_KPA;
+    syncUI();
+    return;
+  }
+  activeKeys.add(e.code);
+});
+
+window.addEventListener('keyup', (e) => {
+  activeKeys.delete(e.code);
+});
+
+// Mouse drag on left/right columns or tanks
+canvas.addEventListener('mousedown', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const x = ((e.clientX - rect.left) / rect.width) * canvas.width;
+  dragTarget = x < canvas.width / 2 ? 'left' : 'right';
+  lastDragY = e.clientY;
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (!dragTarget) return;
+  const dy = e.clientY - lastDragY;
+  lastDragY = e.clientY;
+  // Dragging down increases pressure (pushes column down); Shift = fine control
+  const sensitivity = e.shiftKey ? 0.03 : 0.12;
+  if (dragTarget === 'left') {
+    state.pressureA = clampPressure(state.pressureA + dy * sensitivity);
+  } else {
+    state.pressureB = clampPressure(state.pressureB + dy * sensitivity);
+  }
+  syncUI();
+});
+
+window.addEventListener('mouseup', () => {
+  dragTarget = null;
+});
+
+// Mouse wheel fine adjustment
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const x = ((e.clientX - rect.left) / rect.width) * canvas.width;
+  const step = (e.shiftKey ? 0.05 : 0.25) * (e.deltaY < 0 ? 1 : -1);
+  if (x < canvas.width / 2) {
+    state.pressureA = clampPressure(state.pressureA + step);
+  } else {
+    state.pressureB = clampPressure(state.pressureB + step);
+  }
+  syncUI();
+}, { passive: false });
+
+function handleKeyboardInput() {
+  if (activeKeys.size === 0) return;
+  const fine = activeKeys.has('ShiftLeft') || activeKeys.has('ShiftRight');
+  const step = fine ? 0.05 : 0.25;
+  let changed = false;
+
+  if (activeKeys.has('KeyW') || activeKeys.has('ArrowUp')) {
+    state.pressureA = clampPressure(state.pressureA + step);
+    changed = true;
+  }
+  if (activeKeys.has('KeyS') || activeKeys.has('ArrowDown')) {
+    state.pressureA = clampPressure(state.pressureA - step);
+    changed = true;
+  }
+  if (activeKeys.has('KeyD') || activeKeys.has('ArrowRight')) {
+    state.pressureB = clampPressure(state.pressureB + step);
+    changed = true;
+  }
+  if (activeKeys.has('KeyA') || activeKeys.has('ArrowLeft')) {
+    state.pressureB = clampPressure(state.pressureB - step);
+    changed = true;
+  }
+
+  if (changed) syncUI();
+}
 
 function drawTank(x, y, w, h, label, pressure, accentColor, isOpen) {
   ctx.save();
@@ -328,6 +419,7 @@ function drawUTubeManometer() {
 }
 
 function render() {
+  handleKeyboardInput();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   // Subtle lab grid
