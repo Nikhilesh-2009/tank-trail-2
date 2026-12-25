@@ -266,3 +266,17 @@ button:hover {
   background: linear-gradient(90deg, #38bdf8, #22c55e);
   transition: width 0.1s linear;
 }
+
+.instructions-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.78rem;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+.instructions-list strong {
+  color: #e2e8f0;
+}
